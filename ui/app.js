@@ -16,6 +16,7 @@ let project = blank(),
   projectPath = null,
   maps = [],
   points = [],
+  sampleTimes = [],
   roads = roadIndex([]),
   lookup = [],
   index = 0,
@@ -78,6 +79,7 @@ function paint(t, context = ctx) {
     t,
     c.start == null ? null : c.start + c.a + t - before(i),
     project.view,
+    sampleTimes,
   );
 }
 function display() {
@@ -231,6 +233,7 @@ function refresh(i = 0) {
 async function reload() {
   const snapshot = project;
   points = [];
+  sampleTimes = [];
   roads = roadIndex([]);
   $("status").textContent = "正在读取轨迹与地图…";
   try {
@@ -238,7 +241,7 @@ async function reload() {
       places = [],
       samples = 0;
     if (snapshot.gpx && snapshot.clips.length)
-      [points, ways, samples, places] = await compute("load", {
+      [points, ways, samples, places, sampleTimes = []] = await compute("load", {
         ...snapshot,
         files: maps,
       });
@@ -263,6 +266,7 @@ click("fresh", () => {
   project = blank();
   projectPath = null;
   points = [];
+  sampleTimes = [];
   roads = roadIndex([]);
   lookup = Array.from({ length: 4001 }, (_, i) => i / 10);
   refresh();

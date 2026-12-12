@@ -403,6 +403,6 @@ if __name__=='__main__':
     if op=='load':
         pts=track(data['gpx'],data['clips']) if data['gpx'] else []
         ways,places=map_data(data['files'],pts,data.get('cache'))
-        result=[match_route(pts,ways),[w[:3]+w[5:] for w in ways],len(pts),places]
+        result=[match_route(pts,ways),[w[:3]+w[5:] for w in ways],len(pts),places,[p[0] for p in pts]]
     else: result={'encoders':encoders,'probe':probe,'formula':formula,'encode':encode}[op](**data)
     print(json.dumps(result,ensure_ascii=False,allow_nan=False))

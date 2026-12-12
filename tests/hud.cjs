@@ -145,7 +145,7 @@ const calls = [];
 const ctxLayout = new Proxy(
   {
     translate(x, y) {
-      calls.push(["map", x, y]);
+      if (y === 179) calls.push(["map", x, y]);
     },
     measureText(s) {
       return { width: s.length * 14 };
@@ -183,5 +183,12 @@ assert.ok(
 );
 const xOf = (s) => calls.find((c) => c[0] === s)[1];
 assert.equal((xOf("起") + xOf("终")) / 2, 800);
-assert.equal((xOf("当前道路") + xOf("杭瑞高速") + 4 * 14) / 2, 800);
+assert.ok(!calls.some(([key]) => /当前道路|推算/.test(key)));
+assert.equal(xOf("杭瑞高速") - (56 + 14 + 56) / 2 + 56, 800);
+for (const [gap, level] of [[19.99, 3], [20, 2], [119.99, 2], [120, 1], [901, 1]])
+  assert.equal(hud.signalLevel([0, gap], 1), level);
+assert.equal(hud.signalLevel([0, 5, 125], 5), 1);
+assert.equal(hud.signalLevel([0, 5, 125], 125), 1);
+assert.equal(hud.signalLevel([0, 5], 6), 0);
+assert.equal(hud.signalLevel([], null), 0);
 console.log("Split layout centered without speedometer or map credits");

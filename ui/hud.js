@@ -1,7 +1,7 @@
 const mint = "#5cf3c7",
   white = "#f3f8ff",
   gray = "#a3b5c8",
-  panel = "rgba(9,21,34,.91)";
+  panel = "rgba(34, 48, 63, 0.38)";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const valid = (a, b) =>
   a &&
@@ -421,6 +421,7 @@ function drawMap(
   dot(0, 0, 11, white);
   dot(0, 0, 7, "#087f76");
   label("N ↑", 130, -92, 15);
+  if (left === 1276) ctx.translate(-48, 0);
   box(44, 94, 118, 27, [8, 0, 0, 0], "#081422dc");
   line(
     [
@@ -436,7 +437,21 @@ function drawMap(
   ctx.restore();
 }
 
-function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full") {
+// Use GPX timestamps because road matching inserts intermediate vertices.
+function signalLevel(times, stamp) {
+  if (stamp == null || times.length < 2 || stamp < times[0] || stamp > times[times.length - 1])
+    return 0;
+  let lo = 0, hi = times.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= stamp) lo = mid + 1;
+    else hi = mid;
+  }
+  const gap = times[lo] - times[lo - 1];
+  return gap >= 120 ? 1 : gap >= 20 ? 2 : 3;
+}
+
+function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full", sampleTimes = []) {
   const split = view === "maps";
   const pos = stamp == null ? null : position(points, stamp);
   ctx.clearRect(0, 0, 1600, 300);
@@ -504,9 +519,7 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full") {
         : pos.road == null
           ? "未匹配道路"
           : "未命名道路");
-  const suffix = pos?.estimated ? " · 推算" : "";
-  const name =
-    [...signs.map((s) => s.code), detail].filter(Boolean).join(" ") + suffix;
+  const name = [...signs.map((s) => s.code), detail].filter(Boolean).join(" ");
   ctx.save();
   ctx.shadowColor = "#000";
   ctx.shadowBlur = 4;
@@ -521,26 +534,14 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full") {
     label(s, x, y, size, color, align, width);
   }
   const roadY = stops.length ? 167 : 245;
-  let titleX = 704,
-    signX = 802,
-    detailWidth = 506;
+  let left = 704, detailWidth;
   if (split) {
-    // Center the whole group, including all signs and the measured text.
-    ctx.font = "600 18px -apple-system,sans-serif";
-    const heading = ctx.measureText("当前道路").width;
     ctx.font = "600 24px -apple-system,sans-serif";
     const badges = signs.reduce((width, sign) => width + signWidth(sign), 0);
-    const text = detail + suffix;
-    const spacing = 14 * (signs.length + (text ? 1 : 0));
-    detailWidth = Math.min(
-      ctx.measureText(text).width,
-      900 - heading - badges - spacing,
-    );
-    titleX = 800 - (heading + spacing + badges + detailWidth) / 2;
-    signX = titleX + heading + 14;
+    const spacing = 14 * Math.max(0, signs.length + Number(!!detail) - 1);
+    detailWidth = Math.min(ctx.measureText(detail).width, 900 - badges - spacing);
+    left = 800 - (spacing + badges + detailWidth) / 2;
   }
-  caption("当前道路", titleX, roadY + 6, 18, mint, "left", 90);
-  let left = signX;
   for (const sign of signs) {
     const w = signWidth(sign);
     ctx.save();
@@ -550,7 +551,7 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full") {
     left += w + (split ? 14 : 12);
   }
   caption(
-    detail + suffix,
+    detail,
     left,
     roadY + 8,
     24,
@@ -602,6 +603,13 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full") {
     caption(s.name, x, 247, 18, c, "center", 94);
   });
   ctx.restore();
+  const level = signalLevel(sampleTimes, stamp);
+  const active = [null, "#ff5252", "#ffda38", "#39e779"][level];
+  box(1552, 260, 42, 34, 7, "#081422dc");
+  for (let i = 0; i < 3; i++) {
+    const height = 8 + 7 * i;
+    box(1559 + i * 10, 288 - height, 8, height, 2, i < level ? active : "#596675");
+  }
   if (split) return name;
   dot(1448, 153, 121, panel);
   function polar(v, r) {
