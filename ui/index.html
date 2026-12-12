@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><link rel="stylesheet" href="style.css" />
+  <header>
+    <strong>◩　ROAD <em>HUD</em></strong
+    ><button id="fresh">新建</button><button id="open">打开工程</button
+    ><button id="save" title="⌘S">保存</button
+    ><button id="saveAs" title="⇧⌘S">另存为</button>
+    <span id="projectName">未命名工程</span>
+    <label class="view"
+      >视图选项<select id="view">
+        <option value="full">两地图与速度表</option>
+        <option value="maps">仅两地图</option>
+      </select></label
+    ><span id="status">准备就绪</span
+    ><button class="accent" id="export">导出视频 ↗</button>
+  </header>
+  <main>
+    <section>
+      <div id="viewer">
+        <div id="placeholder">
+          <b>导入行车视频</b>
+          <p>添加视频后，选择 GPX 与共享地图</p>
+          <button class="accent" id="begin">＋ 添加视频</button>
+        </div>
+        <div id="screen" hidden>
+          <canvas width="1600" height="300"></canvas
+          ><span id="loading" hidden></span>
+        </div>
+      </div>
+      <div class="bar">
+        <button id="play">▶</button><output id="clock"></output
+        ><span id="location"></span><button id="left">设为入点</button
+        ><button id="right">设为出点</button><button id="split">拆分</button>
+      </div>
+      <div id="timeline">
+        <div id="markers"></div>
+        <div id="strip"></div>
+        <input id="seek" type="range" min="0" step=".001" value="0" />
+      </div>
+      <div class="bar">
+        导出范围（秒）<button id="from">起</button
+        ><input id="lo" type="number" min="0" step=".01" /><button id="to">
+          止</button
+        ><input id="hi" type="number" min="0" step=".01" /><button id="all">
+          全片
+        </button>
+      </div>
+    </section>
+    <aside>
+      <h3>01　视频序列<button id="add">＋ 视频</button></h3>
+      <div id="clips"></div>
+      <div id="properties" hidden>
+        <label
+          >录制起点 · 北京时间<input
+            type="datetime-local"
+            step=".001"
+            id="start"
+        /></label>
+        <label>源视频裁剪范围（秒）</label>
+        <div class="bar">
+          <input type="number" id="a" step=".01" /><span>至</span
+          ><input type="number" id="b" step=".01" /><button id="apply">
+            应用
+          </button>
+        </div>
+        <div class="bar">
+          <button id="up">上移</button><button id="down">下移</button
+          ><button id="copy">复制</button><button id="del">移除</button>
+        </div>
+      </div>
+      <h3>02　定位与地图</h3>
+      <div class="row">
+        <button id="gpx">轨迹</button><span id="track"></span>
+      </div>
+      <div class="row">
+        <button id="pbf">共享 PBF</button><span id="maps"></span>
+      </div>
+      <p class="credit">
+        地图数据 © OpenStreetMap contributors<br />www.openstreetmap.org/copyright
+      </p>
+      <label id="speedControls"
+        >车速函数 · v 为 km/h
+        <div class="bar">
+          <input id="formula" /><button id="update">应用</button>
+        </div></label
+      >
+      <h3>03　途经城市</h3>
+      <div class="bar">
+        <input id="city" placeholder="输入站名" /><button id="mark">
+          在此标记
+        </button>
+      </div>
+      <p>站点固定在工程时间上，调整剪辑后请核对。</p>
+      <div id="stops"></div>
+    </aside>
+  </main>
+  <dialog id="settings">
+    <h2>导出视频</h2>
+    <p id="summary"></p>
+    <label>视频编码器<select id="codec" disabled></select></label>
+    <div class="bar">
+      <select id="mode">
+        <option value="crf">CRF</option>
+        <option value="b:v">码率</option></select
+      ><input id="quality" value="18" />
+    </div>
+    <label
+      >FFmpeg 附加参数<input
+        id="extra"
+        placeholder="-preset fast -movflags +faststart"
+    /></label>
+    <label
+      >HUD 刷新率<select id="hz">
+        <option>10</option>
+        <option>20</option>
+        <option>30</option>
+        <option>60</option>
+      </select></label
+    >
+    <p id="progress"></p>
+    <div class="bar">
+      <button id="close">取消</button
+      ><button id="render" class="accent">选择位置并导出</button>
+    </div>
+  </dialog>
+  <dialog id="error">
+    <pre></pre>
+    <form method="dialog"><button>关闭</button></form>
+  </dialog>
+  <script src="hud.js"></script>
+  <script src="app.js"></script>
+</html>

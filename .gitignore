@@ -1,0 +1,12 @@
+src-tauri/target/
+*.pbf
+*.gpx
+*.mp4
+*.MP4
+*.road
+__pycache__/
+.DS_Store
+src-tauri/gen/
+*.app/
+/*.png
+/*.jpg

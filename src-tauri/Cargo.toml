@@ -1,0 +1,16 @@
+[package]
+name="road-hud"
+version="0.1.0"
+edition="2021"
+
+[build-dependencies]
+tauri-build="2"
+cc="1"
+
+[dependencies]
+tauri="2"
+serde_json="1"
+tempfile="3"
+rfd="0.17"
+[features]
+custom-protocol=["tauri/custom-protocol"]
