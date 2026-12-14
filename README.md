@@ -2,13 +2,26 @@
 
 在 macOS 上双击 `Road HUD.app`，点「打开工程」选择 `DJI 样片.road`。拖到第 41 秒看 G237 和车速盘。样例没有预填城市。双地图预览中的站点仅作演示。
 
+## Windows x64 便携版
+
+将 `Road-HUD-Windows-x64.zip` 完整解压，保留 `Road HUD.exe` 旁边的 `runtime` 目录，双击 `Road HUD.exe`。便携版自带 Python、PyOsmium、FFmpeg 和 ffprobe，无需单独安装这些工具或设置 PATH。界面使用系统的 Microsoft Edge WebView2 运行时。Windows 版通过随包 FFmpeg 读取原片，暂停和拖动时显示定位帧，播放时向 WebView2 传送带音频的 H.264 预览（最高 960×540、24 fps），不写入视频缓存。预览速度取决于本机解码性能，导出仍使用原片。
+
+压缩包不含个人工程、视频、GPX 和地图。首次使用可将 PBF 放到 EXE 旁，或在「共享 PBF」中选择。Windows 版按省扫描地图，首次读取大型工程可能需要几分钟，随后复用 `%LOCALAPPDATA%\studio.road.hud\roads` 下的地图缓存。移动工程时仍需保证素材路径有效。
+
+### 从源码打包
+
+在 Windows x64 构建机上准备 Rust MSVC 工具链、Visual Studio C++ 构建工具、Python 3.9+ 和 PATH 中的静态版 ffmpeg.exe、ffprobe.exe（支持 libx264）。在项目根目录运行 `python build-windows.py`。脚本校验嵌入式 Python 和 PyOsmium 下载文件的 SHA-256，编译 Release 版，在只保留 System32 的 PATH 下测试小样本导出和地图解析，生成 `dist/Road HUD/` 和 `dist/Road-HUD-Windows-x64.zip`。可在 Mac 运行 `python3 build-windows.py --fetch-only`，将 `src-tauri/target/portable-inputs/` 一同复制到构建机以复用下载。直接运行 Cargo 生成的 Release EXE 会缺少随包运行库。
+
 ## 编辑
+
+- 空格播放或暂停，← / → 后退或前进 5 秒，Shift + ← / → 跳转 30 秒。播放中跳转会继续播放。输入文字、编辑数值或打开对话框时保留控件自身的按键行为。
+- 点击「↶ 撤销」或按 Ctrl+Z（macOS ⌘Z）可回退最近 100 次工程编辑，包括片段、站点、GPX、视图和车速公式。新建或打开工程后清空历史。共享 PBF 设置、保存操作和已导出的视频不受撤销影响。
 
 - 「＋ 视频」支持多选。工程保存源文件绝对路径、每段的录制起点和裁剪范围、一个 GPX 路径、站点及已应用的车速公式。移动素材后需要重新导入。「打开工程」⌘O 后，「保存」⌘S 直接替换当前 .road 文件。新工程首次保存时选择路径。「另存为」⇧⌘S 成功后切换到新文件，取消时保留原路径。顶部显示当前文件名，悬停可查看路径。新建、打开其他工程或退出前请先保存。
 - DJI 文件名里的年月日时分秒按 UTC+8 解析。其他素材尝试读取 creation_time。可在右侧设置源视频第零秒的北京时间，点击「应用」。剪掉片头后仍按原始拍摄时间匹配 GPX。
-- 初次运行默认使用应用旁的 PBF。用「共享 PBF」多选可替换整个地图列表，所有工程共享该选择。地图数据由本机 osmium 从 OSM PBF 提取，缓存在 ~/Library/Caches/studio.road.hud/roads。更换地图或文件修改时间变化会触发重建。
+- 初次运行默认使用应用旁的 PBF。用「共享 PBF」多选可替换整个地图列表，所有工程共享该选择。macOS 版由本机 osmium 从 OSM PBF 提取地图，缓存在 ~/Library/Caches/studio.road.hud/roads。更换地图或文件修改时间变化会触发重建。
 - 拖动时间线定位，用入点、出点保留当前片段的一部分，或在右侧精确输入源视频起止秒数。拆分、复制、上移、下移、移除仅编辑工程。每次改动序列后导出范围重置为全片。
-- 建议剪辑完成后再标记城市。播放头停在到站时刻，输入站名并点击「在此标记」。点站名跳转，点 × 删除。站点时间相对于最终时间线，剪辑变动不会移动站点。画面滚动展示最多六站。
+- 建议剪辑完成后再标记城市。播放头停在到站时刻，输入站名并点击「在此标记」。点站名跳转，点 × 删除。站点时间相对于最终时间线，剪辑变动不会移动站点。画面按时间滚动展示最多八站，站名向右上方倾斜 45°。时间线中斜排名称下的圆点标出实际到站时间。
 - 车速公式的 v 单位为 km/h，支持加减乘除、括号、min、max、round、abs、sqrt。例如 `max(0, v * 1.03 - 2)`。修改后点「应用」。输入速度按 0.1 km/h 采样至 400，仪表刻度上限 200，数字上限 999。
 
 ## 视图选项
@@ -37,12 +50,18 @@
 
 ## 导出
 
+勾选「分段导出」，输入每段分钟数和并行数量（1–8，默认 1）。从选定范围的起点开始切分，末段保留剩余时长。选择 `行程.mp4` 后依次生成 `行程_001.mp4`、`行程_002.mp4` 等文件。各段沿用工程时间线上的站点、轨迹和速度，按各段第一条素材确定分辨率与帧率。分段边界受视频帧间隔影响。启动前检查重名，文件存在时请换一个名称。
+
+续导时保持原导出范围、每段时长和输出基名不变，将「从第几段开始」设为首个未完成的段号。例如前两段已完成，输入 3 会从原时间线的第三段开始，保留前两段。先移走失败产生的同名空文件或不完整文件。Windows 上每段启动时会重新试编码选择可用的 AMD 显卡，适应远程桌面连接状态变化。
+
+队列会在空出编码器后自动开始下一段。并行数量取决于显卡、内存及磁盘性能，建议先用两段试导。单段失败时不再启动新任务，已启动的其他段继续完成。「停止全部」保留完成的文件，正在编码的文件可能不完整。AMD AMF 导出默认使用 NV12，避免透明 HUD 叠加后自动选择 ARGB 输入造成偏色。
+
 用「起」「止」记录播放头秒数，或输入工程时间范围。打开「导出视频」时查询本机 FFmpeg，并按所选范围的输出尺寸和帧率试编码一帧。下拉列表只显示通过的编码器。以导出范围内第一段的分辨率和帧率为准，其他素材等比缩放补黑边，音频转 AAC，静音素材补静音。HUD 默认 10 Hz，调高刷新率会增加编码耗时。请选新文件名，FFmpeg 不覆盖已有文件。
 
 - 软件编码可用 libx264、CRF 18，附加 `-preset fast -movflags +faststart`。
 - 软件编码检测 libx264、libx265、libsvtav1、libaom-av1 和 librav1e。硬件编码分别检测 NVIDIA NVENC、Intel QSV、AMD AMF 和 Apple VideoToolbox 的 H.264、HEVC、AV1 实现。硬件和 librav1e 使用码率模式，例如 12M。检测不会创建视频缓存，也不保证所有自定义参数组合都能使用。
 - 附加参数按选项和值成对输入，支持 -preset、-tune、-pix_fmt、-profile:v、-level:v、-g、-bf、-threads、-movflags、-maxrate、-bufsize、-b:a、-tag:v、-x264-params、-x265-params、-q:v、-allow_sw、-realtime、-r。
-- 预览支持 macOS AVPlayer 可解码的媒体格式。不同尺寸片段拼接时预览按各自比例显示，导出统一画幅。
+- macOS 预览支持 AVPlayer 可解码的媒体格式。不同尺寸片段拼接时预览按各自比例显示，导出统一画幅。
 
 ## 构建和测试
 
@@ -51,6 +70,7 @@
 ```sh
 ./build-mac.sh
 node tests/hud.cjs
+node tests/export.cjs
 python3 -B tests/routes.py
 python3 -B tests/sample.py
 node tests/project.cjs

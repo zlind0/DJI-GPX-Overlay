@@ -110,6 +110,17 @@ b {
   width: min(100cqw, calc(100cqh * var(--ratio)));
   aspect-ratio: var(--ratio);
 }
+#preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+#preview:not([src]):not([poster]) {
+  display: none;
+}
 canvas {
   position: absolute;
   bottom: 0;
@@ -143,17 +154,45 @@ output {
   background: #256860;
   border-color: var(--mint);
 }
+#timeline:has(#markers:not(:empty)) {
+  padding-top: 108px;
+}
 #markers {
   position: absolute;
-  top: 4px;
-  width: 100%;
+  inset: 0 0 auto;
+  height: 108px;
   overflow: hidden;
-  height: 20px;
+  pointer-events: none;
 }
 #markers span {
   position: absolute;
-  color: #ffce87;
+  bottom: 26px;
+  transform: rotate(-40deg);
+  transform-origin: bottom left;
+  color: #9edcff;
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
+  max-width: 105px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#markers i {
+  position: absolute;
+  bottom: 5px;
+  height: 1px;
+  background: #699dbc;
+  transform-origin: left center;
+}
+#markers i::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9edcff;
 }
 #seek {
   position: absolute;
@@ -171,7 +210,7 @@ output {
   appearance: none;
   background: #ffce87;
   width: 3px;
-  height: 86px;
+  height: 100%;
 }
 #lo,
 #hi {
@@ -296,3 +335,64 @@ button:disabled {
 #speedControls[hidden] {
   display: none;
 }
+
+
+.transport {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.transport button {
+  flex: none;
+  padding-inline: 9px;
+}
+#play {
+  color: var(--mint);
+  width: 42px;
+}
+#clock {
+  white-space: nowrap;
+  margin-left: 6px;
+  font-size: 13px;
+}
+@media (max-width: 1110px) {
+  .transport button { padding-inline: 6px; }
+  .transport #location { margin-right: 0; }
+  #clock { font-size: 12px; }
+  header button { padding-inline: 8px; }
+}
+
+#exportOptions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.splitToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #dce5ef;
+}
+#segmented {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+#segments:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr .8fr;
+  gap: 12px;
+}
+#segments label { margin-top: 6px; }
+#queue {
+  list-style: none;
+  padding: 0;
+  max-height: 18vh;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#queue li { padding: 4px 0; }
+#plan:empty, #queue:empty { display: none; }

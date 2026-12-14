@@ -10,3 +10,4 @@ src-tauri/gen/
 *.app/
 /*.png
 /*.jpg
+/dist/

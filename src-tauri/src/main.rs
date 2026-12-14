@@ -1,8 +1,8 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -12,18 +12,63 @@ use tauri::{
     AppHandle, Manager,
 };
 type Result<T> = std::result::Result<T, String>;
-static JOB: Mutex<Option<Child>> = Mutex::new(None);
+mod export;
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
+#[cfg(windows)]
+fn runtime_dir() -> Result<PathBuf> {
+    Ok(std::env::current_exe()
+        .map_err(err)?
+        .with_file_name("runtime"))
+}
+
+fn start_backend() -> Result<Child> {
+    #[cfg(windows)]
+    let candidates = {
+        let runtime = runtime_dir()?;
+        if runtime.is_dir() || !cfg!(debug_assertions) {
+            vec![runtime.join("python.exe")]
+        } else {
+            vec!["python".into(), "py".into(), "python3".into()]
+        }
+    };
+    #[cfg(not(windows))]
+    let candidates = [PathBuf::from("python3")];
+    for program in &candidates {
+        let mut cmd = Command::new(program);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            if program == std::path::Path::new("py") {
+                cmd.arg("-3");
+            }
+        }
+        match cmd
+            .args(["-X", "utf8", "-B", "-c", include_str!("../backend.py")])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => return Ok(child),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("无法启动 {}：{e}", program.display())),
+        }
+    }
+    Err(format!(
+        "找不到 Python 3.9+，请检查程序是否完整：{}",
+        candidates
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("、")
+    ))
+}
+
 fn run(op: &str, data: Value) -> Result<Value> {
-    let mut child = Command::new("python3")
-        .args(["-B", "-c", include_str!("../backend.py")])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(err)?;
+    let mut child = start_backend()?;
     serde_json::to_writer(child.stdin.take().unwrap(), &json!([op, data])).map_err(err)?;
     let output = child.wait_with_output().map_err(err)?;
     if !output.status.success() {
@@ -51,60 +96,31 @@ async fn compute(app: AppHandle, op: String, data: Value) -> Result<Value> {
             return Ok(result);
         }
         let args: Vec<String> = serde_json::from_value(result).map_err(err)?;
-        let mut job = JOB.lock().unwrap();
-        if job.is_some() {
-            return Err("正在编码".into());
-        }
-        *job = Some(
-            Command::new("ffmpeg")
-                .args(&args[1..])
-                .stdin(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(err)?,
-        );
-        Ok(Value::Null)
+        export::start(args).map(Value::from)
     })
     .await
     .map_err(err)?
 }
+
 #[tauri::command]
 async fn frame(request: Request<'_>) -> Result<()> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("需要 PNG 数据".into());
     };
-    let data = bytes.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut job = JOB.lock().unwrap();
-        job.as_mut()
-            .and_then(|c| c.stdin.as_mut())
-            .ok_or("编码器未启动")?
-            .write_all(&data)
-            .map_err(err)
-    })
-    .await
-    .map_err(err)?
+    // The first four bytes identify the encoder. The rest is a PNG.
+    let (id, data) = bytes.split_first_chunk::<4>().ok_or("缺少任务编号")?;
+    let id = u32::from_le_bytes(*id);
+    let data = data.to_vec();
+    tauri::async_runtime::spawn_blocking(move || export::write(id, &data))
+        .await
+        .map_err(err)?
 }
+
 #[tauri::command]
-async fn finish(cancel: bool) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(mut child) = JOB.lock().unwrap().take() else {
-            return Ok(());
-        };
-        if cancel {
-            let _ = child.kill();
-        }
-        let o = child.wait_with_output().map_err(err)?;
-        if !o.status.success() && !o.stderr.is_empty() {
-            return Err(String::from_utf8_lossy(&o.stderr).into_owned());
-        }
-        if !cancel && !o.status.success() {
-            return Err(err(o.status));
-        }
-        Ok(())
-    })
-    .await
-    .map_err(err)?
+async fn finish(id: u32, cancel: bool) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || export::finish(id, cancel))
+        .await
+        .map_err(err)?
 }
 // Only native dialog selections can become overwrite targets. A path in
 // imported project JSON must never grant write access.
@@ -139,9 +155,12 @@ fn files(
             if config.exists() {
                 read(config)
             } else {
-                // When no library has been chosen, use PBFs next to the macOS bundle.
+                // Search beside the app bundle or Windows executable.
                 let exe = std::env::current_exe().map_err(err)?;
-                let root = exe.ancestors().nth(4).ok_or("找不到应用目录")?;
+                let root = exe
+                    .ancestors()
+                    .nth(if cfg!(target_os = "macos") { 4 } else { 1 })
+                    .ok_or("找不到应用目录")?;
                 let paths: Vec<_> = fs::read_dir(root)
                     .into_iter()
                     .flatten()
@@ -201,6 +220,15 @@ fn files(
             selected.0.lock().unwrap().insert(path.clone());
             Ok(json!(path))
         }
+        "checkOutputs" => {
+            let paths: Vec<PathBuf> = serde_json::from_value(data).map_err(err)?;
+            for path in paths {
+                if path.try_exists().map_err(err)? {
+                    return Err(format!("文件已存在，请更换文件名：{}", path.display()));
+                }
+            }
+            Ok(Value::Null)
+        }
         "output" => Ok(json!(dialog.set_file_name("Road HUD.mp4").save_file())),
         _ => Err(kind),
     }
@@ -208,6 +236,19 @@ fn files(
 #[cfg(target_os = "macos")]
 extern "C" {
     fn road_player(view: *mut std::ffi::c_void, request: *const std::ffi::c_char);
+}
+
+#[cfg(windows)]
+mod preview;
+
+#[tauri::command]
+async fn preview_chunk(generation: u64) -> Result<tauri::ipc::Response> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || preview::read(generation))
+        .await
+        .map_err(err)?;
+    #[cfg(not(windows))]
+    Err(format!("不支持 Windows 预览 {generation}"))
 }
 
 #[tauri::command]
@@ -223,17 +264,38 @@ fn player(window: tauri::WebviewWindow, request: Value) -> Result<()> {
             })
             .map_err(err)
     }
-    #[cfg(not(target_os = "macos"))]
-    Err("原生预览需要 macOS".into())
+    #[cfg(windows)]
+    {
+        let _ = window;
+        preview::start(request)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("此平台不支持预览".into())
 }
 
 fn main() {
-    let path = std::env::var("PATH").unwrap_or_default();
-    std::env::set_var("PATH", format!("/opt/homebrew/bin:/usr/local/bin:{path}"));
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::env::var("PATH").unwrap_or_default();
+        std::env::set_var("PATH", format!("/opt/homebrew/bin:/usr/local/bin:{path}"));
+    }
+    let builder = tauri::Builder::default();
+    let builder = builder.on_window_event(|_, event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            export::stop_all();
+            #[cfg(windows)]
+            preview::stop();
+        }
+    });
+    builder
         .manage(SelectedProjects::default())
         .invoke_handler(tauri::generate_handler![
-            files, compute, frame, finish, player
+            files,
+            compute,
+            frame,
+            finish,
+            player,
+            preview_chunk
         ])
         .run(tauri::generate_context!())
         .expect("Road HUD");
@@ -258,4 +320,16 @@ fn project_replacement_and_copy() {
         old
     );
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn startup_formula_and_utf8() {
+    let values = run("formula", json!({"expr":"v"})).unwrap();
+    assert_eq!(values.as_array().unwrap().len(), 4001);
+    assert_eq!(values[4000], 400.0);
+    let error = run("probe", json!({"path":"不存在的测试视频.mp4"})).unwrap_err();
+    assert!(
+        error.contains("找不到视频：不存在的测试视频.mp4"),
+        "{error}"
+    );
 }

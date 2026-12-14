@@ -6,6 +6,7 @@
     ><button id="fresh">新建</button><button id="open">打开工程</button
     ><button id="save" title="⌘S">保存</button
     ><button id="saveAs" title="⇧⌘S">另存为</button>
+    <button id="undo" title="撤销 (Ctrl/⌘ Z)" disabled>↶ 撤销</button>
     <span id="projectName">未命名工程</span>
     <label class="view"
       >视图选项<select id="view">
@@ -24,12 +25,18 @@
           <button class="accent" id="begin">＋ 添加视频</button>
         </div>
         <div id="screen" hidden>
+          <video id="preview"></video>
           <canvas width="1600" height="300"></canvas
           ><span id="loading" hidden></span>
         </div>
       </div>
-      <div class="bar">
-        <button id="play">▶</button><output id="clock"></output
+      <div class="bar transport">
+        <button id="back30" title="后退 30 秒 (Shift + ←)">−30s</button>
+        <button id="back5" title="后退 5 秒 (←)">−5s</button>
+        <button id="play" title="播放或暂停 (空格)">▶</button>
+        <button id="forward5" title="前进 5 秒 (→)">+5s</button>
+        <button id="forward30" title="前进 30 秒 (Shift + →)">+30s</button>
+        <output id="clock"></output
         ><span id="location"></span><button id="left">设为入点</button
         ><button id="right">设为出点</button><button id="split">拆分</button>
       </div>
@@ -98,6 +105,7 @@
   <dialog id="settings">
     <h2>导出视频</h2>
     <p id="summary"></p>
+    <fieldset id="exportOptions">
     <label>视频编码器<select id="codec" disabled></select></label>
     <div class="bar">
       <select id="mode">
@@ -118,7 +126,16 @@
         <option>60</option>
       </select></label
     >
-    <p id="progress"></p>
+    <label class="splitToggle"><input type="checkbox" id="segmented" />分段导出</label>
+    <div id="segments" hidden>
+      <label>每段时长（分钟）<input id="minutes" type="number" value="40" min="0.01666667" step="any" /></label>
+      <label>从第几段开始<input id="startSegment" type="number" value="1" min="1" step="1" /></label>
+      <label>并行数量<input id="parallel" type="number" value="1" min="1" max="8" step="1" /></label>
+    </div>
+    <p id="plan"></p>
+    </fieldset>
+    <ul id="queue"></ul>
+    <p id="progress" role="status"></p>
     <div class="bar">
       <button id="close">取消</button
       ><button id="render" class="accent">选择位置并导出</button>
@@ -129,5 +146,7 @@
     <form method="dialog"><button>关闭</button></form>
   </dialog>
   <script src="hud.js"></script>
+  <script src="preview.js"></script>
+  <script src="export.js"></script>
   <script src="app.js"></script>
 </html>

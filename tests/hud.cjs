@@ -146,6 +146,10 @@ const ctxLayout = new Proxy(
   {
     translate(x, y) {
       if (y === 179) calls.push(["map", x, y]);
+      if (y === 180) calls.push(["station", x - 8, y]);
+    },
+    rotate(angle) {
+      calls.push(["rotation", angle]);
     },
     measureText(s) {
       return { width: s.length * 14 };
@@ -182,7 +186,9 @@ assert.ok(
   ),
 );
 const xOf = (s) => calls.find((c) => c[0] === s)[1];
-assert.equal((xOf("起") + xOf("终")) / 2, 800);
+const stations = calls.filter(([key]) => key === "station");
+assert.equal((stations[0][1] + stations[1][1]) / 2, 800);
+assert.equal(calls.filter(([key, angle]) => key === "rotation" && angle === -Math.PI/4).length, 2);
 assert.ok(!calls.some(([key]) => /当前道路|推算/.test(key)));
 assert.equal(xOf("杭瑞高速") - (56 + 14 + 56) / 2 + 56, 800);
 for (const [gap, level] of [[19.99, 3], [20, 2], [119.99, 2], [120, 1], [901, 1]])

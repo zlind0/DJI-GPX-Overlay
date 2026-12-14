@@ -3,9 +3,15 @@ import ast, bisect, datetime, json, math, re, shlex, subprocess, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+def media_tool(name):
+    if sys.platform == 'win32' and (Path(sys.executable).parent / 'python312._pth').exists():
+        return str(Path(sys.executable).with_name(name + '.exe'))
+    return name
+
+
 def probe(path):
     if not Path(path).is_file(): raise ValueError("找不到视频："+path)
-    info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',path]))
+    info=json.loads(subprocess.check_output([media_tool('ffprobe'),'-v','error','-show_streams','-show_format','-of','json',path]))
     v=next(s for s in info['streams'] if s['codec_type']=='video')
     match=re.search(r'DJI_(\d{14})',Path(path).name)
     start=None
@@ -55,6 +61,57 @@ def province(path):
                  if re.match(re.escape(key)+r"[-_.]",stem) or short in stem), "")
 
 
+def cli_features(path, bounds):
+    with tempfile.TemporaryDirectory() as d:
+        for box in bounds:
+            bbox=','.join(map(str,box))
+            part=d+'/part.osm.pbf'
+            subprocess.run(['osmium','extract','-O','-b',bbox,path,'-o',part],check=True)
+            lines=subprocess.check_output(['osmium','export','-a','way_nodes','--geometry-types=point,linestring','-f','geojsonseq',part])
+            for line in lines.split(b'\n'):
+                if not line: continue
+                f=json.loads(line.lstrip(b'\x1e'))
+                props=f['properties']
+                ids=None if f['geometry']['type']=='Point' else props['@way_nodes']
+                yield props,f['geometry']['coordinates'],ids
+
+
+def pbf_features(path, bounds):
+    import osmium
+    # Index the padded boxes once. Scan each province only once, retaining
+    # complete ways with at least one node inside the selected corridor.
+    grid={}
+    for box in bounds:
+        x,y,X,Y=box
+        for i in range(math.floor(x*2),math.floor(X*2)+1):
+            for j in range(math.floor(y*2),math.floor(Y*2)+1):
+                grid.setdefault((i,j),[]).append(box)
+
+    def inside(lon,lat):
+        for x,y,X,Y in grid.get((math.floor(lon*2),math.floor(lat*2)),()):
+            if x<=lon<=X and y<=lat<=Y:
+                return True
+        return False
+
+    # libosmium on Windows opens narrow filenames. Let Python open Unicode
+    # paths and keep the mapping alive until the reader is finished.
+    if not str(path).isascii():
+        import mmap
+        with open(path,'rb') as f:
+            mapping=mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ)
+        path=osmium.io.FileBuffer(mapping,Path(path).suffix.lstrip('.'))
+    source=osmium.FileProcessor(path, osmium.osm.NODE | osmium.osm.WAY)
+    for obj in source.with_locations().with_filter(osmium.filter.KeyFilter('highway','place')):
+        if obj.is_node():
+            if 'place' in obj.tags and inside(obj.lon,obj.lat):
+                yield dict(obj.tags),[obj.lon,obj.lat],None
+        elif 'highway' in obj.tags and len(obj.nodes)>=2:
+            if not any(n.location.valid() and inside(n.lon,n.lat) for n in obj.nodes):
+                continue
+            if all(n.location.valid() for n in obj.nodes):
+                yield dict(obj.tags),[[n.lon,n.lat] for n in obj.nodes],[n.ref for n in obj.nodes]
+
+
 def map_data(files,pts,cache=None):
     if not pts or not files: return [], []
     # Group nearby samples to avoid extracting a country-wide bounding box.
@@ -81,37 +138,31 @@ def map_data(files,pts,cache=None):
         if target.exists(): return json.loads(target.read_bytes())
     result=[]
     places={}
-    with tempfile.TemporaryDirectory() as d:
-        for path in files:
-            region=province(path)
-            for x,y,X,Y in boxes.values():
-                # The overview covers 9.72 x 7.26 km. Include a margin for bends.
-                pad = .065/max(.1, math.cos(math.radians(max(abs(y),abs(Y)))))
-                bbox=','.join(map(str,[x-pad,y-.06,X+pad,Y+.06]))
-                part=d+'/part.osm.pbf'
-                subprocess.run(['osmium','extract','-O','-b',bbox,path,'-o',part],check=True)
-                lines=subprocess.check_output(['osmium','export','-a','way_nodes','--geometry-types=point,linestring','-f','geojsonseq',part])
-                for line in lines.split(b'\n'):
-                    if not line: continue
-                    f=json.loads(line.lstrip(b'\x1e'))
-                    p=f['properties']
-                    if f['geometry']['type']=='Point':
-                        place=p.get('place')
-                        label=p.get('name:zh-Hans') or p.get('name:zh') or p.get('name')
-                        if label and place in ('city','town','county','village','hamlet','suburb','neighbourhood'):
-                            lon,lat=f['geometry']['coordinates']
-                            places[lon,lat,label]=[place,label,lon,lat]
-                        continue
-                    kind=p.get('highway','')
-                    if kind.split('_')[0] not in 'motorway trunk primary secondary tertiary residential service unclassified living road'.split(): continue
-                    name=' '.join(filter(None,[p.get('ref'),p.get('name:zh') or p.get('name')]))
-                    default = 'yes' if kind=='motorway' or p.get('junction')=='roundabout' else 'no'
-                    one = p.get('oneway', default)
-                    direction = -1 if one=='-1' else int(one in ('yes','true','1'))
-                    access = next((p[k] for k in ('motorcar','motor_vehicle','vehicle','access') if k in p), '')
-                    if access in ('private','no'):
-                        direction = None
-                    result.append([kind,name,f['geometry']['coordinates'],p['@way_nodes'],direction,p.get('ref',''),region])
+    bounds=[]
+    for x,y,X,Y in boxes.values():
+        pad = .065/max(.1, math.cos(math.radians(max(abs(y),abs(Y)))))
+        bounds.append((x-pad,y-.06,X+pad,Y+.06))
+    reader = pbf_features if sys.platform == 'win32' else cli_features
+    for path in files:
+        region=province(path)
+        for p,coords,ids in reader(path,bounds):
+            if ids is None:
+                lon,lat=coords
+                place=p.get('place')
+                label=p.get('name:zh-Hans') or p.get('name:zh') or p.get('name')
+                if label and place in ('city','town','county','village','hamlet','suburb','neighbourhood'):
+                    places[lon,lat,label]=[place,label,lon,lat]
+                continue
+            kind=p.get('highway','')
+            if kind.split('_')[0] not in 'motorway trunk primary secondary tertiary residential service unclassified living road'.split(): continue
+            name=' '.join(filter(None,[p.get('ref'),p.get('name:zh') or p.get('name')]))
+            default = 'yes' if kind=='motorway' or p.get('junction')=='roundabout' else 'no'
+            one = p.get('oneway', default)
+            direction = -1 if one=='-1' else int(one in ('yes','true','1'))
+            access = next((p[k] for k in ('motorcar','motor_vehicle','vehicle','access') if k in p), '')
+            if access in ('private','no'):
+                direction = None
+            result.append([kind,name,coords,ids,direction,p.get('ref',''),region])
     result=[result,list(places.values())]
     if cache:
         target.parent.mkdir(parents=True,exist_ok=True)
@@ -339,30 +390,51 @@ def encoder_catalog():
 
 def installed_encoders():
     listing = subprocess.check_output(
-        ['ffmpeg','-hide_banner','-encoders'], text=True, errors='replace')
+        [media_tool('ffmpeg'),'-hide_banner','-encoders'], text=True, errors='replace')
     return set(re.findall(r'^\s*V\S{5}\s+(\S+)',listing,re.M))
+
+
+def encoder_pixels(codec, opts):
+    # AMF can negotiate ARGB from the transparent overlay and encode blue
+    # frames. Use the same YUV input for capability checks and real exports.
+    if not codec.endswith('_amf'):
+        return []
+    choices = [v for k,v in zip(opts[::2],opts[1::2]) if k=='-pix_fmt']
+    if any(v not in ('nv12','yuv420p','p010le') for v in choices):
+        raise ValueError('AMD AMF 请使用 NV12、yuv420p 或 p010le，避免 RGB 输入偏色')
+    return [] if choices else ['-pix_fmt','nv12']
+
+
+def trial_encoder(codec, w, h, fps, pixels, crf=False):
+    # RDP connect/disconnect can reorder DXGI adapters. Probe in the current
+    # session and return the exact device options that produced a frame.
+    amf = sys.platform == 'win32' and codec.endswith('_amf')
+    devices = [['-init_hw_device', f'd3d11va=road:{i}'] for i in range(8)] if amf else []
+    devices.append([])  # Also support builds without Direct3D device selection.
+    for device in devices:
+        cmd=[media_tool('ffmpeg'), '-nostdin', '-hide_banner', '-v', 'error', *device,
+             '-f', 'lavfi', '-i', f'color=black:size={int(w)}x{int(h)}:rate={fps}',
+             '-frames:v', '1', '-an', '-c:v', codec, *pixels]
+        cmd += ['-crf','28'] if crf else ['-b:v','12M']
+        if codec.endswith('_videotoolbox'):
+            cmd += ['-allow_sw','0']
+        try:
+            if subprocess.run(cmd+['-f','null','-'],capture_output=True,timeout=12).returncode == 0:
+                return device
+        except subprocess.TimeoutExpired:
+            continue
+    return None
 
 
 def encoders(w,h,fps):
     installed = installed_encoders()
     result=[]
     for family,format_name,codec in encoder_catalog():
-        crf=family=="软件" and codec!="librav1e"
         if codec not in installed:
             continue
-        cmd=['ffmpeg','-nostdin','-hide_banner','-v','error','-f','lavfi',
-             '-i',f'color=black:size={int(w)}x{int(h)}:rate={fps}',
-             '-frames:v','1','-an','-c:v',codec]
-        cmd += ['-crf','28'] if crf else ['-b:v','12M']
-        if codec.endswith('_videotoolbox'):
-            cmd += ['-allow_sw','0']
-        try:
-            test=subprocess.run(cmd+['-f','null','-'],capture_output=True,
-                                text=True,errors='replace',timeout=12)
-            if test.returncode == 0:
-                result.append(dict(family=family,format=format_name,codec=codec,crf=crf))
-        except subprocess.TimeoutExpired:
-            continue
+        crf=family=="软件" and codec!="librav1e"
+        if trial_encoder(codec,w,h,fps,encoder_pixels(codec, []),crf) is not None:
+            result.append(dict(family=family,format=format_name,codec=codec,crf=crf))
     return result
 
 
@@ -371,7 +443,7 @@ def encode(parts,out,codec,mode,value,extra,hz):
     if mode not in ("crf","b:v"): raise ValueError(mode)
     if mode=='crf' and codec not in ('libx264','libx265','libsvtav1','libaom-av1'):
         raise ValueError('此编码器请使用码率模式')
-    args=['ffmpeg','-loglevel','error','-n']
+    args=[media_tool('ffmpeg'),'-loglevel','error','-n']
     first=parts[0]
     filters=[]
     inputs=''
@@ -391,6 +463,13 @@ def encode(parts,out,codec,mode,value,extra,hz):
     # Only allow encoder/muxer option pairs, never extra inputs or outputs.
     if len(opts)%2 or any(k not in ('-preset','-tune','-pix_fmt','-profile:v','-level:v','-g','-bf','-threads','-movflags','-maxrate','-bufsize','-b:a','-tag:v','-x264-params','-x265-params','-q:v','-allow_sw','-realtime','-r') for k in opts[::2]):
         raise ValueError('附加参数应为支持的编码选项和值，如 -preset fast -movflags +faststart')
+    opts+=encoder_pixels(codec, opts)
+    if sys.platform=='win32' and codec.endswith('_amf'):
+        fmt = dict(zip(opts[::2],opts[1::2]))['-pix_fmt']
+        device = trial_encoder(codec, first['w'], first['h'], first['fps'], ['-pix_fmt',fmt])
+        if device is None:
+            raise RuntimeError(f'当前没有可用的 AMD {codec} 编码设备，请检查显卡或减少并行任务')
+        args[1:1] = device
     if codec=='libaom-av1' and mode=='crf': opts+=['-b:v','0']
     if codec.startswith('hevc') or codec=='libx265':
         if '-tag:v' not in opts and Path(out).suffix.lower() in ('.mov','.mp4','.m4v'):

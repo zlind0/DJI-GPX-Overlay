@@ -1,4 +1,6 @@
-const mint = "#5cf3c7",
+const routePink = "#ffb3ce",
+  stationBlue = "#9edcff",
+  mint = "#5cf3c7",
   white = "#f3f8ff",
   gray = "#a3b5c8",
   panel = "rgba(34, 48, 63, 0.38)";
@@ -209,10 +211,10 @@ function traceRoute(ctx, points, project, stamp, overview) {
     ctx.lineTo(...path[path.length - 1]);
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.lineWidth = overview ? 4.8 : 6;
-    ctx.strokeStyle = "#073e42";
+    ctx.strokeStyle = "#54253e";
     ctx.stroke();
     ctx.lineWidth = overview ? 3 : 4;
-    ctx.strokeStyle = mint;
+    ctx.strokeStyle = routePink;
     ctx.stroke();
   }
   const span = overview ? 1200 : 900;
@@ -533,7 +535,7 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full", sam
     ctx.strokeText(s, x, y, width);
     label(s, x, y, size, color, align, width);
   }
-  const roadY = stops.length ? 167 : 245;
+  const roadY = stops.length ? 255 : 245;
   let left = 704, detailWidth;
   if (split) {
     ctx.font = "600 24px -apple-system,sans-serif";
@@ -560,47 +562,41 @@ function drawHUD(ctx, points, roads, lookup, stops, t, stamp, view = "full", sam
     Math.max(1, split ? detailWidth : 1308 - left),
   );
   const next = stops.findIndex((s) => s.t > t);
+  const count = 8;
   const first = clamp(
-    (next < 0 ? stops.length : next) - 3,
+    (next < 0 ? stops.length : next) - count / 2,
     0,
-    Math.max(0, stops.length - 6),
+    Math.max(0, stops.length - count),
   );
-  const shown = stops.slice(first, first + 6);
-
+  const shown = stops.slice(first, first + count);
   const centerX = split ? 800 : 1008;
-  const step = 488 / Math.max(1, shown.length - 1);
+  const y = 194;
+  const step = Math.min(100, (split ? 720 : 462) / Math.max(1, shown.length - 1));
+  const origin = centerX - (step * (shown.length - 1)) / 2;
+  // Reserve space to the right of the last stop for long station names.
+  const angle = -Math.PI / 4;
+  const rightEdge = split ? 1276 : 1327;
+  const startX = Math.min(origin, rightEdge - 148 - step * (shown.length - 1));
   shown.forEach((s, i) => {
-    const x = (shown.length === 1 ? centerX : centerX - 244) + i * step;
-    if (i) {
-      line(
-        [
-          [x - step, 209],
-          [x, 209],
-        ],
-        "#62758b",
-        4,
-      );
-      const prev = shown[i - 1].t;
-      if (t >= prev)
-        line(
-          [
-            [x - step, 209],
-            [
-              x - step + step * clamp((t - prev) / (s.t - prev || 1), 0, 1),
-              209,
-            ],
-          ],
-          mint,
-          4,
-        );
+    if (!i) return;
+    const x = startX + i * step;
+    const prev = shown[i - 1].t;
+    line([[x - step, y], [x, y]], "#62758b", 4);
+    if (t >= prev) {
+      const fraction = t >= s.t ? 1 : (t - prev) / (s.t - prev);
+      line([[x - step, y], [x - step + step * fraction, y]], stationBlue, 4);
     }
   });
   shown.forEach((s, i) => {
-    const x = (shown.length === 1 ? centerX : centerX - 244) + i * step,
-      c = s.t <= t ? mint : gray;
-    dot(x, 209, 9, c);
-    dot(x, 209, 4, "#0d1c2b");
-    caption(s.name, x, 247, 18, c, "center", 94);
+    const x = startX + i * step;
+    const color = s.t <= t ? stationBlue : gray;
+    dot(x, y, 9, color);
+    dot(x, y, 4, "#0d1c2b");
+    ctx.save();
+    ctx.translate(x + 8, y - 14);
+    ctx.rotate(angle);
+    caption(s.name, 0, 0, 20, color, "left", 184);
+    ctx.restore();
   });
   ctx.restore();
   const level = signalLevel(sampleTimes, stamp);
